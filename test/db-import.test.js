@@ -43,6 +43,13 @@ async function run() {
 
     await db.saveImportMapping('sig', { date: 0, merchant: 1, amount: 2 });
     assert.deepEqual(await db.getImportMappings(), { sig: { date: 0, merchant: 1, amount: 2 } });
+    // מצב עו"ש: ערך אחד לתאריך, הזנה חוזרת מעדכנת, מחיקה
+    await db.setBalance('2026-11-01', 100);
+    await db.setBalance('2026-11-20', -40.5);
+    await db.setBalance('2026-11-01', 150);
+    assert.deepEqual((await db.getBalances()).map(b => ({ ...b })), [{ date: '2026-11-20', amount: -40.5 }, { date: '2026-11-01', amount: 150 }]);
+    assert.equal(await db.deleteBalance('2026-11-20'), true);
+    assert.equal(await db.deleteBalance('2026-11-20'), false);
     console.log('db-import tests passed');
 }
 

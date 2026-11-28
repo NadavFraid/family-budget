@@ -16,6 +16,8 @@ const {
 } = require('./db');
 const { validateLoan } = require('./loan-input');
 const { buildLoanForecast } = require('./loan-schedule');
+const { validateBalance, buildHistory } = require('./finance-history');
+const { setBalance, getBalances, deleteBalance } = require('./db');
 const { getLoans, addLoan, updateLoan, adjustLoanPayment, deleteLoan } = require('./db');
 const { createDailyBackup, listBackups } = require('./backup');
 const cardImport = require('./card-import');
@@ -483,6 +485,37 @@ app.post('/api/import/commit', async (req, res) => {
         console.error('import commit failed:', err.message);
         res.status(500).json({ error: 'הייבוא נכשל, לא נשמר דבר' });
     }
+});
+
+// ---- מצב עו"ש והיסטוריה ----
+app.get('/api/balance', async (req, res) => {
+    try {
+        const balances = await getBalances();
+        res.json({ latest: balances[0] || null, recent: balances.slice(0, 10) });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.put('/api/balance', async (req, res) => {
+    const input = validateBalance(req.body, todayStr());
+    if (!input.ok) return res.status(400).json({ error: input.error });
+    try {
+        await setBalance(input.value.date, input.value.amount);
+        res.json(input.value);
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.delete('/api/balance/:date', async (req, res) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(req.params.date)) return res.status(400).json({ error: 'תאריך לא תקין' });
+    try {
+        if (!(await deleteBalance(req.params.date))) return res.status(404).json({ error: 'לא נמצא' });
+        res.json({ ok: true });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.get('/api/finance/history', async (req, res) => {
+    try {
+        res.json(buildHistory(await getLoans(), await getBalances(), currentMonthStr()));
+    } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 // ---- הלוואות ----
