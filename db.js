@@ -88,6 +88,11 @@ db.serialize(() => {
     // העמודה נוספת למסדים קיימים; אם כבר קיימת השגיאה מתעלמת
     db.run(`ALTER TABLE expenses ADD COLUMN external_id TEXT`, () => {});
     db.run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_expenses_external_id ON expenses(external_id) WHERE external_id IS NOT NULL`);
+    db.run(`CREATE TABLE IF NOT EXISTS account_balances (
+        date TEXT PRIMARY KEY,
+        amount REAL NOT NULL,
+        updated_at TEXT
+    )`);
     db.run(`CREATE TABLE IF NOT EXISTS merchant_categories (
         merchant TEXT PRIMARY KEY,
         category TEXT NOT NULL
@@ -510,6 +515,9 @@ function deleteLoan(id) {
 }
 
 module.exports = {
+    setBalance,
+    getBalances,
+    deleteBalance,
     getExistingExternalIds,
     findManualMatches,
     getMerchantCategories,
@@ -620,6 +628,18 @@ async function importCardExpenses(items, sender = 'ייבוא אשראי') {
         throw e;
     }
     return { inserted, duplicates };
+}
+
+// ---- מצב עו"ש ----
+// ערך אחד לכל תאריך; הזנה חוזרת לאותו תאריך מעדכנת אותו
+function setBalance(date, amount) {
+    return runP(`INSERT OR REPLACE INTO account_balances (date, amount, updated_at) VALUES (?, ?, ?)`, [date, amount, new Date().toISOString()]);
+}
+function getBalances() {
+    return allP(`SELECT date, amount FROM account_balances ORDER BY date DESC`);
+}
+async function deleteBalance(date) {
+    return (await runP(`DELETE FROM account_balances WHERE date = ?`, [date])) > 0;
 }
 
 function deleteBudget(id) {

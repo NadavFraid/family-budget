@@ -73,6 +73,13 @@
         .btn-secondary:hover { background: #2c3e50; }
         #loans-summary .card, #forecast-stats .card { min-width: 140px; }
         .card small { display: block; margin-top: 4px; font-size: 12px; color: #7f8c8d; font-weight: normal; }
+        .balance-card { background: #fff; border: 1px solid #e3e6ea; border-radius: 10px; padding: 14px; margin: 0 0 18px; }
+        .balance-card h2 { margin-top: 0; }
+        .balance-current { font-size: 26px; font-weight: bold; margin: 4px 0 2px; }
+        .balance-current.neg { color: #c0392b; }
+        .balance-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+        .balance-form input[type=number] { width: 150px; }
+        #history-table td.neg, .balance-current.neg { color: #c0392b; }
         .forecast-card { background: #fff; border: 1px solid #e3e6ea; border-radius: 10px; padding: 14px; margin: 6px 0 22px; }
         .forecast-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
         .forecast-head h2 { margin: 0; }
@@ -220,6 +227,18 @@
         </div>
 
         <div id="expenses-tab" class="tab-content active">
+            <div class="balance-card" id="balance-card">
+                <h2>מצב עו"ש</h2>
+                <div id="balance-current" class="balance-current">—</div>
+                <div id="balance-as-of" class="loans-note"></div>
+                <form id="balance-form" class="balance-form" autocomplete="off">
+                    <input type="number" id="balance-amount" placeholder="יתרה (₪, אפשר מינוס)" inputmode="decimal" step="0.01" required aria-label="יתרת העו&quot;ש">
+                    <label for="balance-date">נכון לתאריך</label>
+                    <input type="date" id="balance-date" required>
+                    <button type="submit">עדכן</button>
+                </form>
+                <p id="balance-msg" class="form-message" role="status" aria-live="polite"></p>
+            </div>
             <h2>הוספת הוצאה</h2>
             <form id="add-expense-form" class="form-group add-expense" autocomplete="off">
                 <input type="number" id="new-exp-amount" placeholder="סכום (₪)" inputmode="decimal" step="0.01" min="0.01" required>
@@ -380,6 +399,17 @@
 
         <div id="loans-tab" class="tab-content">
             <div class="summary-cards" id="loans-summary"></div>
+
+            <div class="forecast-card" id="history-card">
+                <h2>סיכום חודשי: הלוואות ועו"ש</h2>
+                <p class="loans-note">יתרת העו"ש היא ההזנה האחרונה בכל חודש. יתרת ההלוואות והחזר חודשי משוחזרים ממצב ההלוואות היום (תשלום אחד בחודש). "נטו" = עו"ש פחות יתרת ההלוואות.</p>
+                <div style="overflow-x:auto">
+                <table id="history-table">
+                    <thead><tr><th>חודש</th><th>עו"ש</th><th>יתרת הלוואות</th><th>החזר הלוואות בחודש</th><th>נטו</th></tr></thead>
+                    <tbody id="history-body"></tbody>
+                </table>
+                </div>
+            </div>
 
             <div id="forecast-card" class="forecast-card" hidden>
                 <div class="forecast-head">
@@ -915,6 +945,7 @@
                 }
             } catch (e) { console.error('שגיאה בטעינת תאריך היום:', e); }
             refreshCategoryOptions();
+            initBalance();
         }
 
         async function submitNewExpense(event) {
@@ -1478,9 +1509,71 @@
             </div>`;
         }
 
+
+        // ---- מצב עו"ש והיסטוריה חודשית ----
+        function signedMoney(n) {
+            return '\u200E' + (n < 0 ? '−' : '') + money(Math.abs(n)); // LRM: שהמינוס יופיע לפני הסכום גם בעמוד מימין לשמאל
+        }
+
+        async function loadBalance() {
+            const cur = document.getElementById('balance-current');
+            if (!cur) return;
+            try {
+                const res = await fetch('/api/balance');
+                if (!res.ok) throw new Error('שגיאת שרת: ' + res.status);
+                const { latest } = await res.json();
+                cur.classList.toggle('neg', Boolean(latest && latest.amount < 0));
+                cur.textContent = latest ? signedMoney(latest.amount) : '—';
+                document.getElementById('balance-as-of').textContent = latest ? `נכון ל-${formatDisplayDate(latest.date)}` : 'עוד לא הוזנה יתרה';
+            } catch (e) { cur.textContent = '—'; console.error('שגיאה בטעינת העו"ש:', e); }
+        }
+
+        async function loadFinanceHistory() {
+            const body = document.getElementById('history-body');
+            if (!body) return;
+            try {
+                const res = await fetch('/api/finance/history');
+                if (!res.ok) throw new Error('שגיאת שרת: ' + res.status);
+                const rows = await res.json();
+                body.innerHTML = rows.map(r => `<tr>
+                    <td>${esc(formatMonthLabel(r.month))}</td>
+                    <td class="${r.balance !== null && r.balance < 0 ? 'neg' : ''}">${r.balance === null ? '—' : signedMoney(r.balance)}${r.balanceDate ? `<span class="import-warn">נכון ל-${esc(formatDisplayDate(r.balanceDate))}</span>` : ''}</td>
+                    <td>${r.loansDebt ? money(r.loansDebt) : '—'}</td>
+                    <td>${r.loansPayment ? money(r.loansPayment) : '—'}</td>
+                    <td class="${r.net !== null && r.net < 0 ? 'neg' : ''}">${r.net === null ? '—' : signedMoney(r.net)}</td>
+                </tr>`).join('');
+            } catch (e) { body.innerHTML = '<tr><td colspan="5">שגיאה בטעינת הסיכום</td></tr>'; }
+        }
+
+        function initBalance() {
+            const form = document.getElementById('balance-form');
+            if (!form) return;
+            const date = document.getElementById('balance-date');
+            if (serverToday) { date.value = serverToday; date.max = serverToday; }
+            form.addEventListener('submit', async e => {
+                e.preventDefault();
+                const msg = document.getElementById('balance-msg');
+                msg.textContent = 'שומר...';
+                try {
+                    const res = await fetch('/api/balance', {
+                        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ amount: document.getElementById('balance-amount').value, date: date.value })
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) throw new Error(data.error || 'שגיאת שרת');
+                    msg.textContent = 'נשמר';
+                    document.getElementById('balance-amount').value = '';
+                    loadBalance();
+                    loadFinanceHistory();
+                } catch (err) { msg.textContent = err.message; }
+            });
+            loadBalance();
+        }
+
         async function loadLoans() {
             const list = document.getElementById('loans-list');
             if (!list) return;
+            loadFinanceHistory();
             try {
                 const [res, forecast] = await Promise.all([fetch('/api/loans'), fetchForecast()]);
                 if (!res.ok) throw new Error('שגיאת שרת: ' + res.status);
