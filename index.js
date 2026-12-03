@@ -385,6 +385,19 @@ app.delete('/api/trip/expenses/:id', async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// איפוס הטיול. לפני המחיקה נשמר עותק של מסד הנתונים (trip-before-reset-*.db בתיקיית הגיבויים)
+app.post('/api/trip/reset', async (req, res) => {
+    if (!req.body || req.body.confirm !== true) return res.status(400).json({ error: 'נדרש אישור' });
+    try {
+        fs.mkdirSync(BACKUP_DIR, { recursive: true });
+        const backupFile = `trip-before-reset-${todayStr()}-${Date.now()}.db`;
+        await snapshotTo(path.join(BACKUP_DIR, backupFile));
+        const { resetTrip } = require('./db');
+        const { deleted } = await resetTrip({ resetBudget: req.body.resetBudget === true });
+        res.json({ success: true, deleted, backupFile });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 app.get('/api/trip/summary', async (req, res) => {
     try { res.json(await getTripSummary()); } catch (err) { res.status(500).json({ error: err.message }); }
 });

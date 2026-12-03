@@ -339,6 +339,18 @@ function setTripBudget(limitAmount) {
     });
 }
 
+// איפוס הטיול: מוחק את כל הוצאות הטיול, ואופציונלית גם את תקציב היעד. לא נוגע בהוצאות הרגילות.
+function resetTrip({ resetBudget = false } = {}) {
+    return new Promise((resolve, reject) => {
+        db.run(`DELETE FROM trip_expenses`, [], function(err) {
+            if (err) return reject(err);
+            const deleted = this.changes;
+            if (!resetBudget) return resolve({ deleted });
+            db.run(`DELETE FROM trip_settings WHERE key = 'total_budget'`, [], err2 => (err2 ? reject(err2) : resolve({ deleted })));
+        });
+    });
+}
+
 function getTripSummary() {
     return new Promise((resolve, reject) => {
         db.get(`SELECT value FROM trip_settings WHERE key = 'total_budget'`, [], (err, bRow) => {
@@ -515,6 +527,7 @@ function deleteLoan(id) {
 }
 
 module.exports = {
+    resetTrip,
     setBalance,
     getBalances,
     deleteBalance,
