@@ -494,6 +494,12 @@
                 <input type="number" id="trip-budget-input" placeholder="תקציב יעד כולל (₪)">
                 <button onclick="saveTripBudget()">עדכן תקציב טיול</button>
             </div>
+            <h2>איפוס לטיול חדש</h2>
+            <div class="form-group">
+                <label><input type="checkbox" id="trip-reset-budget"> לאפס גם את תקציב היעד</label>
+                <button type="button" id="trip-reset-btn" style="background:#c0392b" onclick="resetTrip()">אפס את הטיול</button>
+                <p id="trip-reset-msg" class="form-message" role="status" aria-live="polite"></p>
+            </div>
             <h2>הוספת הוצאת טיול</h2>
             <div class="form-group">
                 <select id="trip-category">
@@ -1304,6 +1310,22 @@
             } catch (err) {
                 console.error('שגיאה בטעינת נתוני טיול:', err);
             }
+        }
+
+        async function resetTrip() {
+            const msg = document.getElementById('trip-reset-msg');
+            if (!confirm('למחוק את כל הוצאות הטיול הנוכחי? נשמר עותק גיבוי של המסד לפני המחיקה. ההוצאות הרגילות לא יושפעו.')) return;
+            msg.textContent = 'מאפס...';
+            try {
+                const res = await fetch('/api/trip/reset', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ confirm: true, resetBudget: document.getElementById('trip-reset-budget').checked })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || 'שגיאת שרת');
+                msg.textContent = `הטיול אופס (${data.deleted} הוצאות נמחקו). גיבוי: ${data.backupFile}`;
+                loadTripData();
+            } catch (err) { msg.textContent = 'האיפוס נכשל: ' + err.message; }
         }
 
         async function saveTripBudget() {
